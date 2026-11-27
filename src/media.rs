@@ -330,6 +330,13 @@ pub fn rgba8_pixel_len(width: u32, height: u32) -> Result<u32, SizeError> {
         .and_then(|bytes| u32::try_from(bytes).map_err(|_| SizeError::TooLarge))
 }
 
+/// Size of a raster delta's fixed fields and operation descriptors, before pixel payloads.
+#[must_use]
+pub const fn raster_delta_header_len(operation_count: u8) -> u32 {
+    crate::const_u32(RASTER_FRAME_PREFIX_SIZE)
+        + (operation_count as u32) * crate::const_u32(RASTER_DELTA_OPERATION_SIZE)
+}
+
 /// Returns the body length of an uncompressed full-frame raster of `width` by `height`.
 ///
 /// # Errors
@@ -700,47 +707,99 @@ pub fn raster_frame_body_with_compression(
     frame: &RasterFrame<'_>,
     compress: bool,
 ) -> Result<Vec<u8>, CodecError> {
-    let &RasterFrame {
-        epoch,
-        frame_id,
-        width,
-        height,
-        rgba,
-    } = frame;
-    let expected_length = rgba8_pixel_len(width, height).map_err(|error| {
-        CodecError::invalid_argument("invalid raster dimensions").with_source(error)
-    })? as usize;
-    if rgba.len() != expected_length {
-        return Err(CodecError::invalid_argument(format!(
-            "RGBA data has {} bytes, expected {expected_length}",
-            rgba.len()
-        )));
+    with_raster_frame_parts(
+        frame,
+        if compress {
+            RasterEncoding::Zstd
+        } else {
+            RasterEncoding::Raw
+        },
+        |parts| parts.concat(),
+    )
+}
+
+/// Producer choice of encoding for one complete raster record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RasterEncoding {
+    /// Borrow the original pixel payloads.
+    Raw,
+    /// Require zstd for overwrite pixels, including when the result expands.
+    Zstd,
+    /// Use zstd only if available and smaller than the validated raw record.
+    Adaptive,
+}
+
+/// Encodes a full frame for a scatter/gather writer, borrowing raw pixels.
+///
+/// # Errors
+/// Returns a codec error for invalid frame geometry or length, an unencodable body,
+/// unavailable required compression, or a compressor failure. The callback runs only after validation.
+pub fn with_raster_frame_parts<T>(
+    frame: &RasterFrame<'_>,
+    encoding: RasterEncoding,
+    write: impl FnOnce(&[&[u8]]) -> T,
+) -> Result<T, CodecError> {
+    if encoding == RasterEncoding::Raw {
+        let header = raster_full_frame_prefix(frame)?;
+        return Ok(write(&[&header, frame.rgba]));
     }
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    let compressed;
-    let pixels = if compress {
-        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-        {
-            compressed = zstd::bulk::compress(rgba, RASTER_ZSTD_LEVEL).map_err(|error| {
-                CodecError::malformed("zstd compression failed").with_source(error)
-            })?;
-            compressed.as_slice()
-        }
-        #[cfg(any(not(feature = "native"), target_arch = "wasm32"))]
-        {
-            return Err(CodecError::unsupported(
-                "zstd raster compression requires the native feature",
-            ));
-        }
+    let expected = rgba8_pixel_len(frame.width, frame.height)
+        .map_err(|e| CodecError::invalid_argument("invalid raster dimensions").with_source(e))?
+        as usize;
+    if expected != frame.rgba.len() {
+        return Err(CodecError::invalid_argument(
+            "RGBA length does not match raster dimensions",
+        ));
+    }
+    let adaptive = encoding == RasterEncoding::Adaptive;
+    if adaptive {
+        rgba8_raw_frame_body_len(frame.width, frame.height).map_err(|e| {
+            CodecError::invalid_argument("raw raster body is too large").with_source(e)
+        })?;
+    }
+    let compressed = compress_raster(frame.rgba, adaptive)?;
+    let pixels = compressed
+        .as_deref()
+        .filter(|bytes| !adaptive || bytes.len() < frame.rgba.len());
+    let header = raster_full_frame_prefix_inner(
+        frame.epoch,
+        frame.frame_id,
+        frame.width,
+        frame.height,
+        pixels.unwrap_or(frame.rgba).len(),
+        pixels.is_some(),
+    )?;
+    Ok(write(&[&header, pixels.unwrap_or(frame.rgba)]))
+}
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+fn compress_raster(pixels: &[u8], adaptive: bool) -> Result<Option<Vec<u8>>, CodecError> {
+    // Adaptive input has a validated raw size within the hard limit and may expand slightly.
+    // Explicit compression can accept a larger decoded canvas only if its output fits.
+    let bound = zstd_safe::compress_bound(pixels.len());
+    let capacity = if adaptive {
+        bound
     } else {
-        rgba
+        bound.min(HARD_MAX_RECORD_BODY as usize)
     };
-    let prefix =
-        raster_full_frame_prefix_inner(epoch, frame_id, width, height, pixels.len(), compress)?;
-    let mut body = Vec::with_capacity(prefix.len() + pixels.len());
-    body.extend_from_slice(&prefix);
-    body.extend_from_slice(pixels);
-    Ok(body)
+    let mut encoded = Vec::with_capacity(capacity);
+    let mut compressor = zstd::bulk::Compressor::new(RASTER_ZSTD_LEVEL)
+        .map_err(|e| CodecError::malformed("zstd compression failed").with_source(e))?;
+    compressor
+        .compress_to_buffer(pixels, &mut encoded)
+        .map_err(|e| CodecError::malformed("zstd compression failed").with_source(e))?;
+    Ok(Some(encoded))
+}
+
+#[cfg(any(not(feature = "native"), target_arch = "wasm32"))]
+fn compress_raster(_pixels: &[u8], adaptive: bool) -> Result<Option<Vec<u8>>, CodecError> {
+    if adaptive {
+        Ok(None)
+    } else {
+        Err(CodecError::unsupported(
+            "zstd raster compression requires the native feature",
+        ))
+    }
 }
 
 /// Builds a raster delta body that patches frame `base_frame_id` with `operations`.
@@ -757,6 +816,29 @@ pub fn raster_delta_frame_body(
     effective_operation_limit: u32,
     compress: bool,
 ) -> Result<Vec<u8>, CodecError> {
+    with_raster_delta_frame_parts(
+        frame,
+        effective_operation_limit,
+        if compress {
+            RasterEncoding::Zstd
+        } else {
+            RasterEncoding::Raw
+        },
+        |parts| parts.concat(),
+    )
+}
+
+/// Encodes a delta for a scatter/gather writer. Raw overwrite pixels stay borrowed.
+///
+/// # Errors
+/// Returns a codec error for invalid IDs, rectangles, lengths or operation counts,
+/// an oversized body, unavailable required compression, or a compressor failure.
+pub fn with_raster_delta_frame_parts<T>(
+    frame: &RasterDeltaFrame<'_>,
+    effective_operation_limit: u32,
+    encoding: RasterEncoding,
+    write: impl FnOnce(&[&[u8]]) -> T,
+) -> Result<T, CodecError> {
     let &RasterDeltaFrame {
         epoch,
         frame_id,
@@ -793,13 +875,13 @@ pub fn raster_delta_frame_body(
     let payload_start = RASTER_FRAME_PREFIX_SIZE
         .checked_add(descriptor_bytes)
         .ok_or_else(|| CodecError::invalid_argument("delta body overflow"))?;
-    let mut descriptors = vec![0_u8; descriptor_bytes];
-    let mut payloads: Vec<Cow<'_, [u8]>> = Vec::new();
-    let mut payload_length = 0_usize;
-
+    let mut header = [0_u8;
+        RASTER_FRAME_PREFIX_SIZE
+            + RASTER_DELTA_OPERATION_LIMIT as usize * RASTER_DELTA_OPERATION_SIZE];
+    let mut raw_length = payload_start;
     for (index, operation) in operations.iter().enumerate() {
-        let descriptor = &mut descriptors
-            [index * RASTER_DELTA_OPERATION_SIZE..(index + 1) * RASTER_DELTA_OPERATION_SIZE];
+        let start = RASTER_FRAME_PREFIX_SIZE + index * RASTER_DELTA_OPERATION_SIZE;
+        let descriptor = &mut header[start..start + RASTER_DELTA_OPERATION_SIZE];
         match operation {
             RasterDeltaOperation::Overwrite {
                 x,
@@ -825,29 +907,11 @@ pub fn raster_delta_frame_body(
                         "delta overwrite RGBA length does not match its rectangle",
                     ));
                 }
-                let payload = if compress {
-                    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-                    {
-                        Cow::Owned(zstd::bulk::compress(rgba, RASTER_ZSTD_LEVEL).map_err(
-                            |error| {
-                                CodecError::malformed("zstd compression failed").with_source(error)
-                            },
-                        )?)
-                    }
-                    #[cfg(any(not(feature = "native"), target_arch = "wasm32"))]
-                    {
-                        return Err(CodecError::unsupported(
-                            "zstd raster compression requires the native feature",
-                        ));
-                    }
-                } else {
-                    Cow::Borrowed(*rgba)
-                };
-                let encoded_length = u32::try_from(payload.len())
-                    .map_err(|_| CodecError::invalid_argument("delta overwrite is too large"))?;
-                payload_length = payload_length
-                    .checked_add(payload.len())
+                raw_length = raw_length
+                    .checked_add(expected)
                     .ok_or_else(|| CodecError::invalid_argument("delta body overflow"))?;
+                let encoded_length = u32::try_from(expected)
+                    .map_err(|_| CodecError::invalid_argument("delta overwrite is too large"))?;
                 put_u32(descriptor, 0, RASTER_DELTA_OVERWRITE);
                 put_u32(descriptor, 4, *x);
                 put_u32(descriptor, 8, *y);
@@ -856,7 +920,6 @@ pub fn raster_delta_frame_body(
                 put_u32(descriptor, 20, 0);
                 put_u32(descriptor, 24, 0);
                 put_u32(descriptor, 28, encoded_length);
-                payloads.push(payload);
             }
             RasterDeltaOperation::Copy {
                 destination_x,
@@ -896,30 +959,76 @@ pub fn raster_delta_frame_body(
         }
     }
 
-    let body_length = payload_start
-        .checked_add(payload_length)
-        .filter(|length| *length <= HARD_MAX_RECORD_BODY as usize)
-        .ok_or_else(|| CodecError::invalid_argument("delta frame too large"))?;
-    let mut body = Vec::with_capacity(body_length);
-    body.resize(RASTER_FRAME_PREFIX_SIZE, 0);
-    put_u32(&mut body, 0, epoch);
-    put_u32(
-        &mut body,
-        4,
-        RASTER_FRAME_DELTA | if compress { RASTER_FRAME_ZSTD } else { 0 },
-    );
-    put_u64(&mut body, 8, frame_id);
-    put_u64(&mut body, 16, base_frame_id);
-    put_i64(&mut body, 24, pts_us);
-    put_u64(&mut body, 32, duration_us);
-    put_u32(&mut body, 40, count);
-    put_u32(&mut body, 44, 0);
-    body.extend_from_slice(&descriptors);
-    for payload in payloads {
-        body.extend_from_slice(&payload);
+    if encoding != RasterEncoding::Zstd && raw_length > HARD_MAX_RECORD_BODY as usize {
+        return Err(CodecError::invalid_argument("delta frame too large"));
     }
-    debug_assert_eq!(body.len(), body_length);
-    Ok(body)
+    let mut encoded: [Option<Vec<u8>>; RASTER_DELTA_OPERATION_LIMIT as usize] = Default::default();
+    let mut encoded_length = payload_start;
+    let mut compressed = encoding == RasterEncoding::Zstd;
+    if encoding != RasterEncoding::Raw {
+        for (index, operation) in operations.iter().enumerate() {
+            if let RasterDeltaOperation::Overwrite { rgba, .. } = operation {
+                let Some(mut pixels) = compress_raster(rgba, encoding == RasterEncoding::Adaptive)?
+                else {
+                    break;
+                };
+                encoded_length = encoded_length
+                    .checked_add(pixels.len())
+                    .ok_or_else(|| CodecError::invalid_argument("delta body overflow"))?;
+                if encoding == RasterEncoding::Zstd
+                    && encoded_length > HARD_MAX_RECORD_BODY as usize
+                {
+                    return Err(CodecError::invalid_argument("delta frame too large"));
+                }
+                // Explicit zstd can encode overlapping overwrites whose decoded total exceeds
+                // the record ceiling. Retain only their actual encoded storage in that case.
+                if raw_length > HARD_MAX_RECORD_BODY as usize {
+                    pixels.shrink_to_fit();
+                }
+                encoded[index] = Some(pixels);
+            }
+        }
+        if encoding == RasterEncoding::Adaptive {
+            compressed = encoded.iter().any(Option::is_some) && encoded_length < raw_length;
+        }
+    }
+    put_u32(&mut header, 0, epoch);
+    put_u32(
+        &mut header,
+        4,
+        RASTER_FRAME_DELTA | if compressed { RASTER_FRAME_ZSTD } else { 0 },
+    );
+    put_u64(&mut header, 8, frame_id);
+    put_u64(&mut header, 16, base_frame_id);
+    put_i64(&mut header, 24, pts_us);
+    put_u64(&mut header, 32, duration_us);
+    put_u32(&mut header, 40, count);
+    let mut parts: [&[u8]; RASTER_DELTA_OPERATION_LIMIT as usize + 1] =
+        [&[]; RASTER_DELTA_OPERATION_LIMIT as usize + 1];
+    let mut n = 1;
+    for (index, operation) in operations.iter().enumerate() {
+        if let RasterDeltaOperation::Overwrite { rgba, .. } = operation {
+            let pixels = if compressed {
+                let pixels = encoded[index]
+                    .as_deref()
+                    .ok_or_else(|| CodecError::malformed("missing encoded overwrite"))?;
+                let length = u32::try_from(pixels.len())
+                    .map_err(|_| CodecError::invalid_argument("delta overwrite is too large"))?;
+                put_u32(
+                    &mut header,
+                    RASTER_FRAME_PREFIX_SIZE + index * RASTER_DELTA_OPERATION_SIZE + 28,
+                    length,
+                );
+                pixels
+            } else {
+                rgba
+            };
+            parts[n] = pixels;
+            n += 1;
+        }
+    }
+    parts[0] = &header[..payload_start];
+    Ok(write(&parts[..n]))
 }
 
 /// Borrows the fields and access unit out of a received video packet body.
@@ -2268,6 +2377,87 @@ fn find_start_code(data: &[u8]) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod h264_annexb_tests {
     use super::*;
+
+    #[test]
+    fn adaptive_delta_scatter_keeps_descriptors_and_payloads_in_wire_order() {
+        let solid = [4; 256];
+        let tiny = [1, 2, 3, 4];
+        let ops = [
+            RasterDeltaOperation::Overwrite {
+                x: 0,
+                y: 0,
+                width: 8,
+                height: 8,
+                rgba: &solid,
+            },
+            RasterDeltaOperation::Copy {
+                destination_x: 1,
+                destination_y: 2,
+                source_x: 0,
+                source_y: 0,
+                width: 2,
+                height: 2,
+            },
+            RasterDeltaOperation::Overwrite {
+                x: 1,
+                y: 0,
+                width: 1,
+                height: 1,
+                rgba: &tiny,
+            },
+        ];
+        let frame = RasterDeltaFrame {
+            epoch: 4,
+            frame_id: 2,
+            base_frame_id: 1,
+            pts_us: -2,
+            duration_us: 10,
+            width: 8,
+            height: 8,
+            operations: &ops,
+        };
+        let body = with_raster_delta_frame_parts(&frame, 3, RasterEncoding::Adaptive, |parts| {
+            assert_eq!(parts.len(), 3);
+            parts.concat()
+        })
+        .unwrap();
+        let parsed = parse_delta_raster_frame(
+            &body,
+            RasterSize {
+                width: 8,
+                height: 8,
+            },
+            3,
+        )
+        .unwrap();
+        assert_eq!(
+            parsed.compressed,
+            cfg!(all(feature = "native", not(target_arch = "wasm32")))
+        );
+        assert!(
+            matches!(&parsed.operations[0],ParsedRasterDeltaOperation::Overwrite{rgba,..} if rgba.as_ref()==solid)
+        );
+        assert!(matches!(
+            &parsed.operations[1],
+            ParsedRasterDeltaOperation::Copy {
+                source_x: 0,
+                destination_x: 1,
+                ..
+            }
+        ));
+        assert!(
+            matches!(&parsed.operations[2],ParsedRasterDeltaOperation::Overwrite{rgba,..} if rgba.as_ref()==tiny)
+        );
+        let one = [ops[2]];
+        let tiny_frame = RasterDeltaFrame {
+            operations: &one,
+            ..frame
+        };
+        with_raster_delta_frame_parts(&tiny_frame, 1, RasterEncoding::Adaptive, |parts| {
+            assert_eq!(parts[1].as_ptr(), tiny.as_ptr());
+        })
+        .unwrap();
+    }
 
     /// A minimal but structurally valid SPS: NAL header 0x67, then profile/compat/level.
     fn sps() -> Vec<u8> {
