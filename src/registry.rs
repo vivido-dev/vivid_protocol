@@ -32,6 +32,8 @@ pub const DESKTOP_INPUT: &str = "desktop-input-v1";
 pub const FILE_DROP: &str = "file-drop-v1";
 /// Reports the committed absolute destination path in a successful `FILE_RESULT`.
 pub const FILE_DROP_PATH: &str = "file-drop-path-v1";
+/// Withdraw future file offers while preserving accepted transfers.
+pub const FILE_DROP_WITHDRAW: &str = "file-drop-withdraw-v1";
 /// Bounded status queries, change events, and waits.
 pub const OBSERVABILITY: &str = "observability-v1";
 /// WebTransport and WebSocket carrier constraints, selected by the web binding.
@@ -307,6 +309,8 @@ pub(crate) mod record {
     pub const QUERY_FILE_DROP: u16 = 0x7009;
     /// Reply to `QUERY_FILE_DROP`.
     pub const FILE_DROP_STATUS: u16 = 0x700a;
+    /// Withdraws new file offers without cancelling accepted transfers.
+    pub const WITHDRAW_FILE_DROP_BINDING: u16 = 0x700b;
     /// Opens an authenticated file-transfer connection (file drop §4).
     pub const FILE_TRANSFER_OPEN: u16 = 0x7010;
     /// Reply to `FILE_TRANSFER_OPEN`.
@@ -565,7 +569,7 @@ pub fn prerequisites(profile: &str) -> Option<&'static [&'static str]> {
         | WEB_CARRIER
         | FILE_DROP
         | MULTIPLEXED_SESSION_CARRIER => Some(&[CORE_CONTROL]),
-        FILE_DROP_PATH => Some(&[FILE_DROP]),
+        FILE_DROP_PATH | FILE_DROP_WITHDRAW => Some(&[FILE_DROP]),
         TIMED_MEDIA | AUDIO_INPUT => Some(&[LIVE_MEDIA]),
         AUDIO_GAIN | TIMED_MEDIA_SYNC => Some(&[TIMED_MEDIA]),
         DESKTOP_INPUT => Some(&[DESKTOP_SURFACE, LIVE_MEDIA]),

@@ -68,6 +68,25 @@ superseded binding MAY become enabled again when the binding above it ends. Focu
 not revoke a grant or accepted transfer. Owner revocation, surface/target generation replacement,
 or logical-session cleanup does.
 
+### Prospective withdrawal
+
+A producer and presenter that select `file-drop-withdraw-v1` can withdraw a binding
+from hit testing without revoking a previously accepted transfer. The profile
+requires `file-drop-v1`. Use the correlated `WITHDRAW_FILE_DROP_BINDING` control
+record with the disable-form payload from §2 and the same operation-class and
+ownership checks. A presenter MUST refuse this record unless the extension was
+negotiated. The reply is a disabled `FILE_DROP_BOUND`. Withdrawal and ordinary
+binding changes share the producer epoch sequence. Exact retry requires the same
+record type and payload. A later ordinary disable with a new epoch still revokes
+all accepted transfers of that binding identity, including after withdrawal.
+
+At withdrawal, refuse new offers on that binding and cancel unaccepted offers.
+An accepted transfer retains its original immutable tuple, file handle, credit,
+deadlines and result-recovery rules through completion or explicit cancellation.
+Surface, context and session retirement continue to revoke their own transfers.
+No new grant is inferred on focus return. The producer must enable a binding
+with a fresh epoch. An unbound terminal retains its ordinary paste behavior.
+
 ## 3. Offer and acceptance
 
 `FILE_DROP_OFFER` is an unsolicited request-ID-zero event whose object ID is the drop ID. Keys 0
@@ -214,7 +233,9 @@ terminating gateway accepts an outer drop and independently re-originates an inn
 IDs, generations, HMAC, credit, and consent. It never forwards authentication tags, and it never
 introduces or forwards path references: a terminating gateway MUST NOT negotiate
 `file-drop-path-v1` on either session, because an inner destination path names a filesystem the
-outer presenter does not have. A component that does not implement this behavior omits `file-drop-v1` and
+outer presenter does not have. A gateway that projects a focus-dependent destination can
+negotiate `file-drop-withdraw-v1` on the outer session to remove that destination when focus
+moves to an unbound pane. Its inner receiver can use `file-drop-v1` alone. A component that does not implement this behavior omits `file-drop-v1` and
 rejects kind 3.
 
 Conformance tests cover canonical decoding, checked lengths and offsets before allocation,

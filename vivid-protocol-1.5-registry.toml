@@ -83,6 +83,11 @@ state = "standards-track"
 prerequisites = ["file-drop-v1"]
 
 [[profile]]
+name = "file-drop-withdraw-v1"
+state = "standards-track"
+prerequisites = ["file-drop-v1"]
+
+[[profile]]
 name = "observability-v1"
 state = "standards-track"
 prerequisites = ["vivid-core-control-v1"]
@@ -582,6 +587,11 @@ state = "standards-track"
 [[record]]
 value = 0x700a
 name = "FILE_DROP_STATUS"
+state = "standards-track"
+
+[[record]]
+value = 0x700b
+name = "WITHDRAW_FILE_DROP_BINDING"
 state = "standards-track"
 
 [[record]]

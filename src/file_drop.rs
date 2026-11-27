@@ -123,7 +123,35 @@ impl TryFrom<u64> for FileDropBindingState {
     }
 }
 
-/// The `SET_FILE_DROP_BINDING` request (file drop §2).
+/// Identifies the control operation applied to a file-drop binding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileDropBindingOperation {
+    /// Enable or revoke the binding, including its accepted transfers on disable.
+    Set,
+    /// Remove the binding from hit testing while retaining accepted transfers.
+    Withdraw,
+}
+
+impl FileDropBindingOperation {
+    /// Validates the binding payload and its record-specific constraints.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid binding or an enabled payload on withdrawal.
+    pub fn validate(self, binding: &FileDropBinding, object_id: u64) -> Result<(), MessageError> {
+        binding.validate(object_id)?;
+        if self == Self::Withdraw && !binding.disabled() {
+            return Err(invalid_value(
+                "WITHDRAW_FILE_DROP_BINDING",
+                4,
+                "must be disabled",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The binding update payload (file drop §2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileDropBinding {
     /// Nonzero epoch that increases for this binding identity (key 0).
@@ -1840,7 +1868,7 @@ pub enum FileDropBindingOutcome {
 /// The presenter's file-drop binding state for one binding identity.
 #[derive(Debug, Default, Clone)]
 pub struct FileDropGate {
-    latest: Option<FileDropBinding>,
+    latest: Option<(FileDropBindingOperation, FileDropBinding)>,
     generation: FileDropGrantGeneration,
     current: Option<FileDropGrant>,
     last_result: Option<FileDropGrant>,
@@ -1863,8 +1891,22 @@ impl FileDropGate {
         binding: FileDropBinding,
         allow: bool,
     ) -> Result<FileDropBindingOutcome, MessageError> {
-        binding.validate(binding.surface_id)?;
-        if let Some(previous) = &self.latest {
+        self.apply_operation(FileDropBindingOperation::Set, binding, allow)
+    }
+
+    /// Applies a negotiated binding update and recognizes its exact retry.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid payload, stale epoch or changed same-epoch operation.
+    pub fn apply_operation(
+        &mut self,
+        operation: FileDropBindingOperation,
+        binding: FileDropBinding,
+        allow: bool,
+    ) -> Result<FileDropBindingOutcome, MessageError> {
+        operation.validate(&binding, binding.surface_id)?;
+        if let Some((previous_operation, previous)) = &self.latest {
             if binding.producer_epoch < previous.producer_epoch {
                 return Err(invalid_value(
                     "SET_FILE_DROP_BINDING",
@@ -1873,7 +1915,7 @@ impl FileDropGate {
                 ));
             }
             if binding.producer_epoch == previous.producer_epoch {
-                return if binding == *previous {
+                return if binding == *previous && operation == *previous_operation {
                     Ok(FileDropBindingOutcome::ExactRetry(
                         self.last_result.ok_or_else(|| {
                             invalid_value(
@@ -1909,7 +1951,7 @@ impl FileDropGate {
                 idle_timeout_us: 0,
                 reason: 0,
             };
-            self.latest = Some(binding);
+            self.latest = Some((operation, binding));
             self.current = None;
             self.last_result = Some(result);
             return Ok(FileDropBindingOutcome::Disabled);
@@ -1939,7 +1981,7 @@ impl FileDropGate {
             idle_timeout_us: binding.idle_timeout_us,
             reason: 0,
         };
-        self.latest = Some(binding);
+        self.latest = Some((operation, binding));
         self.generation = generation;
         self.current = allow.then_some(grant);
         self.last_result = Some(grant);
@@ -2209,12 +2251,28 @@ mod tests {
         enabled.maximum_record_body = 1024;
         enabled.acceptance_timeout_us = MIN_FILE_DROP_DEADLINE_US;
         enabled.idle_timeout_us = MIN_FILE_DROP_DEADLINE_US;
+        let withdraw = FileDropBindingOperation::Withdraw;
+        gate.apply_operation(withdraw, enabled.clone(), true)
+            .unwrap_err();
         gate.apply(enabled, true).unwrap();
         assert_eq!(
-            gate.apply(disabled, true).unwrap(),
+            gate.apply_operation(withdraw, disabled.clone(), true)
+                .unwrap(),
             FileDropBindingOutcome::Disabled
         );
-        let outcome = gate.apply(gate.latest.clone().unwrap(), true).unwrap();
+        assert!(gate.current().is_none());
+        gate.apply(disabled.clone(), true).unwrap_err();
+        assert!(matches!(
+            gate.apply_operation(withdraw, disabled.clone(), true)
+                .unwrap(),
+            FileDropBindingOutcome::ExactRetry(_)
+        ));
+        disabled.producer_epoch = FileDropEpoch::new(3);
+        assert_eq!(
+            gate.apply(disabled.clone(), true).unwrap(),
+            FileDropBindingOutcome::Disabled
+        );
+        let outcome = gate.apply(disabled, true).unwrap();
         let FileDropBindingOutcome::ExactRetry(reply) = outcome else {
             panic!("disable retry did not replay its named reply")
         };

@@ -35,8 +35,8 @@ normative:
 7. [Vivid 1.5 web bindings](vivid-protocol-1.5-web-bindings.md) defines WebTransport and WebSocket
    carriers, explicit degraded modes, finite browser buffering, and terminating gateways.
 8. [Vivid 1.5 file drop](vivid-protocol-1.5-file-drop.md) defines consent-gated regular-file
-   copying from a presenter into a producer-selected directory, and the `file-drop-path-v1`
-   sub-profile that discloses the committed destination path.
+   copying from a presenter into a producer-selected directory. Its optional profiles cover the
+   committed destination path and withdrawal of a destination while accepted copies finish.
 
 9. [Vivid 1.5 pane overlays](vivid-protocol-1.5-overlays.md) defines optional viewport windows,
    portable vector scenes, and pane-local interaction.
@@ -138,6 +138,7 @@ implements the entire profile and every declared prerequisite.
 | `audio-gain-v1` | Optional | `timed-media-v1` | Track-scoped audio output gain |
 | `desktop-input-v1` | Optional | `desktop-surface-v1`, `live-media-v1` | Epoch-checked input binding and watchdog |
 | `file-drop-v1` | Optional | Core | User-initiated regular-file copy (gesture, paste, or owner-only automation) from presenter to producer |
+| `file-drop-withdraw-v1` | Optional | `file-drop-v1` | Withdraw future offers while preserving accepted file transfers |
 | `file-drop-path-v1` | Optional | `file-drop-v1` | Committed absolute destination path on a successful `FILE_RESULT` |
 | `observability-v1` | Optional | Core | Bounded status, change events, and waits |
 | `web-carrier-v1` | Binding-selected | Core | WebTransport and WebSocket carrier constraints |
