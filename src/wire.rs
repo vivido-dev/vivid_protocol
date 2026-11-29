@@ -977,7 +977,10 @@ impl ConnectionReader {
                 "presenter record has nonzero reserved flags",
             ));
         }
-        if header.body_length > self.receive_body_limit || header.body_length > HARD_MAX_RECORD_BODY
+        if header.body_length > self.receive_body_limit
+            || header.body_length > HARD_MAX_RECORD_BODY
+            || (crate::terminal_input::is_record(header.record_type)
+                && header.body_length > crate::terminal_input::MAX_BODY)
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,

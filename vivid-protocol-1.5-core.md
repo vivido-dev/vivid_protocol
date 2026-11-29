@@ -510,8 +510,10 @@ loss, an exact open with the same generation and nonce may receive the same logi
 no input event was accepted on the old transport. Otherwise the producer obtains a new lane
 generation through a control-session reconciliation; input remains revoked until a fresh binding.
 
-The interactive lane accepts only records defined by `desktop-input-v1`, `PING`, `PONG`, and
-`ERROR`. Loss of the lane revokes input and releases held state but does not by itself destroy the
+The interactive lane accepts records defined for it by an accepted input profile, including
+`desktop-input-v1` and [terminal-input-v1](vivid-protocol-1.5-terminal-input.md), plus
+`PING`, `PONG` and `ERROR`. Each grant remains scoped to its own profile and target.
+Loss of the lane revokes input and releases held state but does not by itself destroy the
 control session, surfaces, or tracks.
 
 ## 8. Surfaces

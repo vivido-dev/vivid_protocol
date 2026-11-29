@@ -19,7 +19,7 @@
 //! - **Presentation:** [`target`], [`surface`], [`scene`], [`geometry`], and terminal [`anchor`]s.
 //! - **Media:** [`track`], [`media`] record layouts, [`timed`] playback, [`audio_input`], and
 //!   [`vector`] display lists.
-//! - **Input and files:** desktop [`input`], presenter [`grant`]s, [`hid`] usages, and
+//! - **Input and files:** desktop [`input`], [`terminal_input`], presenter [`grant`]s, [`hid`] usages, and
 //!   [`file_drop`].
 //! - **Overlays:** [`overlay`] windows and their [`overlay::wire`] records.
 //! - **Bookkeeping:** [`identity`], [`revision`], [`idempotency`], [`observation`], [`time`],
@@ -139,6 +139,7 @@ pub mod scene;
 pub mod session_status;
 pub mod surface;
 pub mod target;
+pub mod terminal_input;
 pub mod time;
 pub mod timed;
 #[cfg(any(feature = "native", feature = "native-transport"))]

@@ -28,6 +28,8 @@ pub const AUDIO_GAIN: &str = "audio-gain-v1";
 pub const AUDIO_INPUT: &str = "audio-input-v1";
 /// Epoch-checked desktop input binding with a renewal watchdog.
 pub const DESKTOP_INPUT: &str = "desktop-input-v1";
+/// Opt-in keyboard and text input for a host-owned terminal target.
+pub const TERMINAL_INPUT: &str = "terminal-input-v1";
 /// User-initiated copy of regular files from the presenter to the producer.
 pub const FILE_DROP: &str = "file-drop-v1";
 /// Reports the committed absolute destination path in a successful `FILE_RESULT`.
@@ -326,6 +328,27 @@ pub(crate) mod record {
     /// Aborts a file transfer; either side may send it.
     pub const FILE_TRANSFER_ABORT: u16 = 0x7016;
 
+    /// Requests a terminal input binding.
+    pub const TERMINAL_INPUT_BIND: u16 = 0x703a;
+    /// Activates a terminal input grant.
+    pub const TERMINAL_INPUT_ACTIVE: u16 = 0x703b;
+    /// Renews a terminal input grant.
+    pub const TERMINAL_INPUT_RENEW: u16 = 0x703c;
+    /// Ends a terminal input binding or grant.
+    pub const TERMINAL_INPUT_END: u16 = 0x703d;
+    /// Carries a terminal key transition.
+    pub const TERMINAL_INPUT_KEY: u16 = 0x703e;
+    /// Carries committed terminal text.
+    pub const TERMINAL_INPUT_TEXT: u16 = 0x703f;
+    /// Begins one terminal paste gesture.
+    pub const TERMINAL_INPUT_PASTE_BEGIN: u16 = 0x7040;
+    /// Carries a terminal paste chunk.
+    pub const TERMINAL_INPUT_PASTE_CHUNK: u16 = 0x7041;
+    /// Ends one terminal paste gesture.
+    pub const TERMINAL_INPUT_PASTE_END: u16 = 0x7042;
+    /// Acknowledges accepted terminal input.
+    pub const TERMINAL_INPUT_ACK: u16 = 0x7043;
+
     /// Opens an authenticated track connection (media §5.1).
     pub const CHANNEL_OPEN: u16 = 0x8000;
     /// One coded video access unit (media §9).
@@ -572,6 +595,7 @@ pub fn prerequisites(profile: &str) -> Option<&'static [&'static str]> {
         FILE_DROP_PATH | FILE_DROP_WITHDRAW => Some(&[FILE_DROP]),
         TIMED_MEDIA | AUDIO_INPUT => Some(&[LIVE_MEDIA]),
         AUDIO_GAIN | TIMED_MEDIA_SYNC => Some(&[TIMED_MEDIA]),
+        TERMINAL_INPUT => Some(&[TERMINAL_SURFACE, CORE_CONTROL]),
         DESKTOP_INPUT => Some(&[DESKTOP_SURFACE, LIVE_MEDIA]),
         _ => None,
     }

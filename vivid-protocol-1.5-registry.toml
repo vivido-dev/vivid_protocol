@@ -11,6 +11,18 @@ unlisted_numeric_state = "unassigned"
 
 [[record_range]]
 start = 0x7000
+end = 0x7039
+state = "reserved"
+purpose = "future standards-track extensions"
+
+[[record_range]]
+start = 0x703a
+end = 0x7049
+state = "reserved"
+purpose = "terminal-input-v1 records and extensions"
+
+[[record_range]]
+start = 0x704a
 end = 0x7fff
 state = "reserved"
 purpose = "future standards-track extensions"
@@ -1190,4 +1202,59 @@ state = "standards-track"
 [[record]]
 value = 0x7039
 name = "OVERLAY_TEXT_EDIT"
+state = "standards-track"
+
+[[profile]]
+name = "terminal-input-v1"
+state = "standards-track"
+prerequisites = ["terminal-surface-v1", "vivid-core-control-v1"]
+
+[[record]]
+value = 0x703a
+name = "TERMINAL_INPUT_BIND"
+state = "standards-track"
+
+[[record]]
+value = 0x703b
+name = "TERMINAL_INPUT_ACTIVE"
+state = "standards-track"
+
+[[record]]
+value = 0x703c
+name = "TERMINAL_INPUT_RENEW"
+state = "standards-track"
+
+[[record]]
+value = 0x703d
+name = "TERMINAL_INPUT_END"
+state = "standards-track"
+
+[[record]]
+value = 0x703e
+name = "TERMINAL_INPUT_KEY"
+state = "standards-track"
+
+[[record]]
+value = 0x703f
+name = "TERMINAL_INPUT_TEXT"
+state = "standards-track"
+
+[[record]]
+value = 0x7040
+name = "TERMINAL_INPUT_PASTE_BEGIN"
+state = "standards-track"
+
+[[record]]
+value = 0x7041
+name = "TERMINAL_INPUT_PASTE_CHUNK"
+state = "standards-track"
+
+[[record]]
+value = 0x7042
+name = "TERMINAL_INPUT_PASTE_END"
+state = "standards-track"
+
+[[record]]
+value = 0x7043
+name = "TERMINAL_INPUT_ACK"
 state = "standards-track"

@@ -40,6 +40,8 @@ normative:
 
 9. [Vivid 1.5 pane overlays](vivid-protocol-1.5-overlays.md) defines optional viewport windows,
    portable vector scenes, and pane-local interaction.
+10. [Vivid 1.5 terminal input](vivid-protocol-1.5-terminal-input.md) defines the optional
+    host-observed cutover, authenticated input grants, key events, committed text, and paste.
 
 The machine-readable
 [Vivid 1.5 registry](vivid-protocol-1.5-registry.toml) is normative for numeric assignments and

@@ -45,9 +45,12 @@ pub use crate::registry::record::{
     SESSION_LEASE_READY, SESSION_STATUS, SET_AUDIO_GAIN, SET_FILE_DROP_BINDING, SET_INPUT_BINDING,
     SET_OBSERVATION, SET_OVERLAY_CLIPBOARD, SET_OVERLAY_EDITOR, SET_OVERLAY_SEMANTICS,
     SET_OVERLAY_TEXT_CONTEXT, SET_OVERLAY_WINDOW, SURFACE_CHANGED, SURFACE_READY, SURFACE_STATUS,
-    TARGET_CHANGED, TRACK_ACTIVATED, TRACK_CHANGED, TRACK_LOST, TRACK_READY, TRACK_STATUS,
-    TRACK_SUPPORT, UPDATE_NODE, UPDATE_SURFACE, VECTOR_ASSET, VECTOR_ASSET_RELEASE, VECTOR_FRAME,
-    VIDEO_PACKET, WAIT_SATISFIED, WAIT_TRACK, WELCOME, WITHDRAW_FILE_DROP_BINDING,
+    TARGET_CHANGED, TERMINAL_INPUT_ACK, TERMINAL_INPUT_ACTIVE, TERMINAL_INPUT_BIND,
+    TERMINAL_INPUT_END, TERMINAL_INPUT_KEY, TERMINAL_INPUT_PASTE_BEGIN, TERMINAL_INPUT_PASTE_CHUNK,
+    TERMINAL_INPUT_PASTE_END, TERMINAL_INPUT_RENEW, TERMINAL_INPUT_TEXT, TRACK_ACTIVATED,
+    TRACK_CHANGED, TRACK_LOST, TRACK_READY, TRACK_STATUS, TRACK_SUPPORT, UPDATE_NODE,
+    UPDATE_SURFACE, VECTOR_ASSET, VECTOR_ASSET_RELEASE, VECTOR_FRAME, VIDEO_PACKET, WAIT_SATISFIED,
+    WAIT_TRACK, WELCOME, WITHDRAW_FILE_DROP_BINDING,
 };
 
 /// Whether `record_type` is a retired assignment that a 1.5 peer must not send.
@@ -828,6 +831,15 @@ impl Hello {
             .chain(&self.optional_profiles)
             .map(String::as_str)
             .collect();
+        if offered.contains(registry::TERMINAL_INPUT)
+            && self.target_profile != registry::TERMINAL_SURFACE
+        {
+            return Err(invalid(
+                "HELLO",
+                7,
+                "terminal input requires a terminal target",
+            ));
+        }
         for profile in &self.required_profiles {
             let prerequisites = registry::prerequisites(profile)
                 .ok_or_else(|| invalid("HELLO", 2, "contains an unknown required profile"))?;
@@ -1094,6 +1106,18 @@ impl Welcome {
         nonzero("WELCOME", 2, self.root_context_id)?;
         nonzero("WELCOME", 3, self.target_generation)?;
         validate_profiles("WELCOME", 6, &self.accepted_profiles)?;
+        if self.target_profile != registry::TERMINAL_SURFACE
+            && self
+                .accepted_profiles
+                .iter()
+                .any(|profile| profile == registry::TERMINAL_INPUT)
+        {
+            return Err(invalid(
+                "WELCOME",
+                4,
+                "terminal input requires a terminal target",
+            ));
+        }
         if self
             .accepted_profiles
             .iter()
