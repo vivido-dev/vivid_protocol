@@ -95,12 +95,15 @@ impl NeedKeyframe {
 /// When timed playback starts after `PLAY` (key 9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
+#[repr(u64)]
 pub enum StartPolicy {
     /// Once the minimum buffer is ready (`1`).
     #[default]
-    AfterMinimumBuffer,
+    AfterMinimumBuffer = 1,
     /// Once every active track of the group is ready, `timed-media-sync-v1` (`2`).
-    Synchronized,
+    Synchronized = 2,
+    /// Installs the target and remains paused, `timed-media-paused-v1` (`3`).
+    Paused = 3,
 }
 
 /// The playback fields of a `PLAY` request (media §15).
@@ -152,6 +155,7 @@ impl PlayOptions {
             start_policy: match map.required_u64(9)? {
                 1 => StartPolicy::AfterMinimumBuffer,
                 2 => StartPolicy::Synchronized,
+                3 => StartPolicy::Paused,
                 _ => return Err(invalid_value("PLAY", 9, "is not a known start policy")),
             },
             hold_serial: map.optional_u64(11)?,
@@ -182,6 +186,22 @@ impl PlayOptions {
         if self.minimum_buffer_us > self.maximum_latency_us {
             return Err(invalid_value("PLAY", 4, "exceeds the maximum latency"));
         }
+        if self.start_policy == StartPolicy::Paused {
+            if self.minimum_buffer_us != 0 {
+                return Err(invalid_value(
+                    "PLAY",
+                    4,
+                    "must be zero when positioning paused",
+                ));
+            }
+            if self.start_pts_us == i64::MIN {
+                return Err(invalid_value(
+                    "PLAY",
+                    3,
+                    "paused positioning requires a known PTS",
+                ));
+            }
+        }
         if self.hold_serial == Some(0)
             || (self.hold_serial.is_some() && self.start_policy != StartPolicy::Synchronized)
         {
@@ -203,13 +223,7 @@ impl PlayOptions {
             (6, Value::Unsigned(1 << 32)),
             (7, Value::Unsigned(1)),
             (8, Value::Unsigned(0)),
-            (
-                9,
-                Value::Unsigned(match self.start_policy {
-                    StartPolicy::AfterMinimumBuffer => 1,
-                    StartPolicy::Synchronized => 2,
-                }),
-            ),
+            (9, Value::Unsigned(self.start_policy as u64)),
             (10, Value::Unsigned(address.channel_generation.get())),
         ]);
         if let Some(serial) = self.hold_serial {
@@ -394,6 +408,16 @@ mod tests {
             .1 = Value::Unsigned(2 << 32);
         PlayOptions::decode(&Value::Map(invalid_fields)).unwrap_err();
         play.start_policy = StartPolicy::AfterMinimumBuffer;
+        play.payload(address).unwrap_err();
+
+        play.start_policy = StartPolicy::Paused;
+        play.payload(address).unwrap_err();
+        play.hold_serial = None;
+        play.payload(address).unwrap_err();
+        play.minimum_buffer_us = 0;
+        let encoded = Value::Map(play.payload(address).unwrap());
+        assert_eq!(PlayOptions::decode(&encoded).unwrap(), (address, play));
+        play.start_pts_us = i64::MIN;
         play.payload(address).unwrap_err();
     }
 

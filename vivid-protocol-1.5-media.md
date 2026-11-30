@@ -875,6 +875,21 @@ Withheld flow is normal during holds and congestion. A media write's elapsed dur
 does not prove peer failure. Control liveness, explicit channel failure, or user cancellation
 govern termination; queues and reservations remain bounded while waiting.
 
+### 15.3 Positioning while paused
+
+This subsection requires `timed-media-paused-v1`, with prerequisite `timed-media-v1`.
+With this profile, `PLAY` key 9 also accepts `3` (remain paused). Key 4 MUST be zero and
+key 11 MUST be absent. The request addresses the current generation of an active timed
+group that is paused or has yet to start. Repositioning previously consumed audio requires
+a fresh timeline established with the ordinary flush or replacement procedure.
+
+Admission installs the exact target PTS and leaves the group paused, including when staged
+media could already start playback. The presenter MUST NOT enable audio consumption or
+advance the clock for this request. The target picture can prime under normal paused
+presentation rules. An admitted position is reported as paused at the requested PTS.
+A later `PLAY` with an ordinary or synchronized start policy is required to run the clock.
+The operation does not change the channel generation or media epoch.
+
 ## 16. Media conformance
 
 A producer:

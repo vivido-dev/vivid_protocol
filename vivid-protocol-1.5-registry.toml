@@ -75,6 +75,26 @@ state = "standards-track"
 prerequisites = ["timed-media-v1"]
 
 [[profile]]
+name = "timed-media-paused-v1"
+state = "standards-track"
+prerequisites = ["timed-media-v1"]
+
+[[start_policy]]
+name = "AFTER_MINIMUM_BUFFER"
+value = 1
+profile = "timed-media-v1"
+
+[[start_policy]]
+name = "SYNCHRONIZED"
+value = 2
+profile = "timed-media-sync-v1"
+
+[[start_policy]]
+name = "PAUSED"
+value = 3
+profile = "timed-media-paused-v1"
+
+[[profile]]
 name = "audio-gain-v1"
 state = "standards-track"
 prerequisites = ["timed-media-v1"]

@@ -207,6 +207,22 @@ fn profiles_and_prerequisites_match_the_registry() {
 }
 
 #[test]
+fn playback_start_policies_match_the_registry() {
+    use vivid_protocol::timed::StartPolicy;
+    assert_eq!(
+        assignments("start_policy"),
+        BTreeMap::from([
+            (
+                "AFTER_MINIMUM_BUFFER".into(),
+                StartPolicy::AfterMinimumBuffer as u64
+            ),
+            ("SYNCHRONIZED".into(), StartPolicy::Synchronized as u64),
+            ("PAUSED".into(), StartPolicy::Paused as u64),
+        ]),
+    );
+}
+
+#[test]
 fn connection_and_track_kinds_match_the_registry() {
     let kinds = assignments("connection_kind");
     for value in kinds.values() {

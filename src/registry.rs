@@ -22,6 +22,8 @@ pub const LIVE_MEDIA: &str = "live-media-v1";
 pub const TIMED_MEDIA: &str = "timed-media-v1";
 /// Authoritative presentation holds and synchronized audio and video starts.
 pub const TIMED_MEDIA_SYNC: &str = "timed-media-sync-v1";
+/// Position a timed surface while leaving its clock and audio paused.
+pub const TIMED_MEDIA_PAUSED: &str = "timed-media-paused-v1";
 /// Track-scoped audio output gain.
 pub const AUDIO_GAIN: &str = "audio-gain-v1";
 /// Consent-gated microphone input, media §17.
@@ -594,7 +596,7 @@ pub fn prerequisites(profile: &str) -> Option<&'static [&'static str]> {
         | MULTIPLEXED_SESSION_CARRIER => Some(&[CORE_CONTROL]),
         FILE_DROP_PATH | FILE_DROP_WITHDRAW => Some(&[FILE_DROP]),
         TIMED_MEDIA | AUDIO_INPUT => Some(&[LIVE_MEDIA]),
-        AUDIO_GAIN | TIMED_MEDIA_SYNC => Some(&[TIMED_MEDIA]),
+        AUDIO_GAIN | TIMED_MEDIA_SYNC | TIMED_MEDIA_PAUSED => Some(&[TIMED_MEDIA]),
         TERMINAL_INPUT => Some(&[TERMINAL_SURFACE, CORE_CONTROL]),
         DESKTOP_INPUT => Some(&[DESKTOP_SURFACE, LIVE_MEDIA]),
         _ => None,

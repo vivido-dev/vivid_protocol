@@ -137,6 +137,7 @@ implements the entire profile and every declared prerequisite.
 | `live-media-v1` | Optional | Core and one surface profile | Immediate/live video, audio, raster, and image tracks |
 | `timed-media-v1` | Optional | `live-media-v1` | Exact-PTS playback, pause, flush, EOS, and drain |
 | `timed-media-sync-v1` | Optional | `timed-media-v1` | Authoritative holds and synchronized A/V starts |
+| `timed-media-paused-v1` | Optional | `timed-media-v1` | Position a timed surface while it stays paused |
 | `audio-gain-v1` | Optional | `timed-media-v1` | Track-scoped audio output gain |
 | `desktop-input-v1` | Optional | `desktop-surface-v1`, `live-media-v1` | Epoch-checked input binding and watchdog |
 | `file-drop-v1` | Optional | Core | User-initiated regular-file copy (gesture, paste, or owner-only automation) from presenter to producer |
